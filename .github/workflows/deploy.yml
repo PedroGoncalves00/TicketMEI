@@ -2,11 +2,14 @@ name: TicketMEI - CI/CD Kubernetes
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
     branches: [main]
     paths-ignore:
       - "k8s/**"
+      - "k8s-global/**" 
+  
+
 
 permissions:
   contents: write
