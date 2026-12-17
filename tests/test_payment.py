@@ -107,3 +107,22 @@ def test_health_and_metrics(client):
     assert 'payment_requests_total{http_status="500"}' in text
     assert 'payment_processing_duration_seconds_bucket' in text
     assert 'payment_processing_duration_seconds_count' in text
+
+
+def test_cancellation_prevents_late_charge(client):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import sleep
+    data=payload();configure(client,0,0.3)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future=pool.submit(client.post,'/payments',json=data)
+        sleep(0.05)
+        assert client.post('/payments/cancel',json={'order_id':data['order_id']}).json()['status']=='CANCELLED'
+        assert future.result().status_code==409
+    assert client.post('/payments',json=data).status_code==409
+    assert not [r for r in rows() if r['status']=='SUCCESS']
+
+
+def test_cancel_already_paid(client):
+    data=payload();assert client.post('/payments',json=data).status_code==201
+    assert client.post('/payments/cancel',json={'order_id':data['order_id']}).json()['status']=='PAID'
+    assert len(rows())==1
