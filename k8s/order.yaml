@@ -32,7 +32,7 @@ spec:
     spec:
       containers:
         - name: order
-          image: ghcr.io/pedrogoncalves00/ticketmei-order:a09f71d1d1c0a67c81a37b1990008925484d6dd1
+          image: ghcr.io/pedrogoncalves00/ticketmei-order:ae06608ca1dcd57fa838c65fedffb48acb5d5078
           imagePullPolicy: Always
           ports:
             - containerPort: 8002
