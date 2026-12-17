@@ -8,6 +8,9 @@ volumes:
   redis_data:
   rabbitmq_data:
   payment_data:
+  order_data:
+  inventory_data:
+  notification_data:
 
 services:
   rabbitmq:
@@ -75,12 +78,33 @@ services:
       timeout: 3s
       retries: 10
 
+  inventory:
+    build: ./inventory
+    container_name: inventory
+    ports:
+      - "8005:8005"
+    environment:
+      INVENTORY_DB_PATH: /data/inventory.db
+      SQLITE_JOURNAL_MODE: WAL
+    volumes:
+      - inventory_data:/data
+    networks:
+      - ticketmei-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8005/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   order:
     build: ./order
     container_name: order
     ports:
       - "8002:8002"
     environment:
+      INVENTORY_URL: http://inventory:8005
+      INVENTORY_REQUEST_TIMEOUT: "3.0"
+      ORDER_DB_PATH: /data/orders.db
       RABBITMQ_URL: amqp://ticketmei:ticketmei_dev@rabbitmq:5672/%2F
       PAYMENT_URL: http://payment:8004
       CB_FAILURE_THRESHOLD: "5"
@@ -88,7 +112,11 @@ services:
       CB_REQUEST_TIMEOUT: "1.0"
       CB_MAX_RETRIES: "2"
       CB_BASE_BACKOFF: "0.1"
+    volumes:
+      - order_data:/data
     depends_on:
+      inventory:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       payment:
@@ -108,6 +136,9 @@ services:
       - "8003:8003"
     environment:
       RABBITMQ_URL: amqp://ticketmei:ticketmei_dev@rabbitmq:5672/%2F
+      NOTIFICATION_DB_PATH: /data/notifications.db
+    volumes:
+      - notification_data:/data
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -189,5 +220,3 @@ services:
       - ticketmei-net
     profiles:
       - testing
-
-
