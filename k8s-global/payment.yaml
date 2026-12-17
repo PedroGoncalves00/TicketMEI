@@ -42,7 +42,7 @@ spec:
     spec:
       containers:
       - name: payment
-        image: ghcr.io/pedrogoncalves00/ticketmei-payment:b9889f12ec36d1eaf2b626fcb8ab18bca71da716
+        image: ghcr.io/pedrogoncalves00/ticketmei-payment:94c0724bcf98130db45a4185144bd0ec782663d5
         imagePullPolicy: Always
         ports:
         - containerPort: 8004

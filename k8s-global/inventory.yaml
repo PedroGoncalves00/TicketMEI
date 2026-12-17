@@ -42,7 +42,7 @@ spec:
     spec:
       containers:
       - name: inventory
-        image: ghcr.io/pedrogoncalves00/ticketmei-inventory:latest
+        image: ghcr.io/pedrogoncalves00/ticketmei-inventory:94c0724bcf98130db45a4185144bd0ec782663d5
         imagePullPolicy: Always
         ports:
         - containerPort: 8005

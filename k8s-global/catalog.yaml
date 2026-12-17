@@ -26,7 +26,7 @@ spec:
     spec:
       containers:
       - name: catalog
-        image: ghcr.io/pedrogoncalves00/ticketmei-catalog:1ebcaa3c1529f80e0e457638b12af7ebbb6a576c
+        image: ghcr.io/pedrogoncalves00/ticketmei-catalog:94c0724bcf98130db45a4185144bd0ec782663d5
         imagePullPolicy: Always
         ports:
         - containerPort: 8001
