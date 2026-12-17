@@ -1,3 +1,4 @@
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -11,9 +12,11 @@ kind: PersistentVolumeClaim
 metadata:
   name: payment-data
   namespace: ticketmei
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   accessModes:
-    - ReadWriteOnce
+  - ReadWriteOnce
   resources:
     requests:
       storage: 1Gi
@@ -36,44 +39,60 @@ spec:
         app: payment
     spec:
       containers:
-        - name: payment
-          image: ghcr.io/pedrogoncalves00/ticketmei-payment:b9889f12ec36d1eaf2b626fcb8ab18bca71da716
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 8004
-          envFrom:
-            - configMapRef:
-                name: payment-config
-          readinessProbe:
-            httpGet:
-              path: /health
-              port: 8004
-            initialDelaySeconds: 3
-            periodSeconds: 5
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 8004
-            initialDelaySeconds: 10
-            periodSeconds: 10
-          volumeMounts:
-            - name: payment-data
-              mountPath: /data
-      volumes:
+      - name: payment
+        image: ghcr.io/pedrogoncalves00/ticketmei-payment:b9889f12ec36d1eaf2b626fcb8ab18bca71da716
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8004
+        envFrom:
+        - configMapRef:
+            name: payment-config
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8004
+          initialDelaySeconds: 3
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8004
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        volumeMounts:
         - name: payment-data
-          persistentVolumeClaim:
-            claimName: payment-data
+          mountPath: /data
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+      volumes:
+      - name: payment-data
+        persistentVolumeClaim:
+          claimName: payment-data
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+  strategy:
+    type: Recreate
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: payment
   namespace: ticketmei
+  labels:
+    app: payment
 spec:
   type: ClusterIP
   selector:
     app: payment
   ports:
-    - name: http
-      port: 8004
-      targetPort: 8004
+  - name: metrics
+    port: 8004
+    targetPort: 8004

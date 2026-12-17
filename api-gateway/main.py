@@ -21,7 +21,7 @@ RATE_LIMIT_WINDOW = int(os.getenv('RATE_LIMIT_WINDOW', '1'))  # Janela de 1 segu
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with httpx.AsyncClient(base_url=CATALOG_URL, timeout=5.0) as catalog_client:
-        async with httpx.AsyncClient(base_url=ORDER_URL, timeout=15.0) as order_client:
+        async with httpx.AsyncClient(base_url=ORDER_URL, timeout=float(os.getenv('ORDER_PROXY_TIMEOUT', '90.0'))) as order_client:
             redis_client = redis.from_url(REDIS_URL, encoding="utf-8", decode_responses=True)
             app.state.catalog_client = catalog_client
             app.state.order_client = order_client

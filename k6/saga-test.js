@@ -21,7 +21,21 @@ export function setup(){
   const run=__ENV.RUN_ID||String(Date.now()); console.log('RUN_ID='+run); return {run};
 }
 export default function(data){
-  const r=http.post(`${BASE}/orders`,JSON.stringify({customer_id:`saga-${data.run}-${__VU}`,event_id:EVENT,quantity:1,email:`saga${__VU}@example.com`}),{headers:{...headers,'X-Forwarded-For':`10.77.${Math.floor((__VU-1)/250)}.${((__VU-1)%250)+1}`},timeout:'120s'});
+  const r = http.post(
+    `${BASE}/orders`,
+    JSON.stringify({
+        customer_id: `saga-${data.run}-${__VU}`,
+        event_id: EVENT,
+        quantity: 1,
+        email: `saga${__VU}@example.com`
+    }),
+    {
+        headers: Object.assign({}, headers, {
+            'X-Forwarded-For': `10.77.${Math.floor((__VU-1)/250)}.${((__VU-1)%250)+1}`
+        }),
+        timeout: '120s'
+    }
+);
   let ok=false,no=false;
   try {ok=r.status===201&&r.json('status')==='CONFIRMED';no=r.status===409&&r.json('error')==='Insufficient stock';} catch(e){}
   confirmed.add(ok?1:0);rejected.add(no?1:0);unexpected.add(ok||no?0:1);
