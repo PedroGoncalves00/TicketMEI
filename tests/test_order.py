@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 path = Path(__file__).resolve().parents[1] / 'order' / 'main.py'
@@ -12,6 +13,13 @@ spec = importlib.util.spec_from_file_location('order_main_test', path)
 mod = importlib.util.module_from_spec(spec)
 with patch.dict(os.environ, {'DISABLE_OUTBOX_PUBLISHER': '1'}):
     spec.loader.exec_module(mod)
+
+
+@pytest.fixture(autouse=True)
+def inventory_mock(monkeypatch):
+    monkeypatch.setattr(mod.saga,'reserve',AsyncMock(return_value=200))
+    monkeypatch.setattr(mod.saga,'release',AsyncMock())
+    monkeypatch.setattr(mod.saga,'cancel_payment',AsyncMock(return_value='CANCELLED'))
 
 
 def test_order_confirmed_and_get(tmp_path):
@@ -110,3 +118,39 @@ def test_unknown_event(tmp_path):
                 json={'customer_id': 'a', 'event_id': 'bad', 'quantity': 1, 'email': 'a@b.pt'},
             )
             assert resp.status_code == 404
+
+
+def test_saga_no_stock_does_not_pay(tmp_path,monkeypatch):
+    mod.DB_PATH=tmp_path/'orders.db'
+    monkeypatch.setattr(mod.saga,'reserve',AsyncMock(return_value=409))
+    pay=AsyncMock();monkeypatch.setattr(mod.cb,'call_payment',pay)
+    with patch.dict(os.environ,{'DISABLE_OUTBOX_PUBLISHER':'1'}), TestClient(mod.app) as client:
+        mod.app.state.catalog_client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r:httpx.Response(200,json={'price_eur':85})),base_url='http://catalog:8001')
+        r=client.post('/orders',json={'customer_id':'a','event_id':'evt-101','quantity':1,'email':'a@b.pt'})
+        assert r.status_code==409
+        pay.assert_not_awaited();mod.saga.release.assert_not_awaited()
+        assert client.get('/orders/'+r.json()['order_id']).json()['status']=='FAILED'
+
+
+def test_saga_compensation_after_payment_failure(tmp_path,monkeypatch):
+    mod.DB_PATH=tmp_path/'orders.db'
+    monkeypatch.setattr(mod.cb,'call_payment',AsyncMock(side_effect=mod.CircuitBreakerOpenError('failure')))
+    with patch.dict(os.environ,{'DISABLE_OUTBOX_PUBLISHER':'1'}), TestClient(mod.app) as client:
+        mod.app.state.catalog_client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r:httpx.Response(200,json={'price_eur':85})),base_url='http://catalog:8001')
+        r=client.post('/orders',json={'customer_id':'a','event_id':'evt-101','quantity':1,'email':'a@b.pt'})
+        assert r.status_code==503
+        mod.saga.release.assert_awaited_once()
+        assert mod.count_pending()==0
+        assert 'saga_compensations_executed_total' in client.get('/metrics').text
+
+
+def test_saga_late_success_not_released(tmp_path,monkeypatch):
+    mod.DB_PATH=tmp_path/'orders.db'
+    monkeypatch.setattr(mod.cb,'call_payment',AsyncMock(side_effect=mod.CircuitBreakerOpenError('timeout')))
+    monkeypatch.setattr(mod.saga,'cancel_payment',AsyncMock(return_value='PAID'))
+    with patch.dict(os.environ,{'DISABLE_OUTBOX_PUBLISHER':'1'}), TestClient(mod.app) as client:
+        mod.app.state.catalog_client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r:httpx.Response(200,json={'price_eur':85})),base_url='http://catalog:8001')
+        r=client.post('/orders',json={'customer_id':'a','event_id':'evt-101','quantity':1,'email':'a@b.pt'})
+        assert r.status_code==201
+        mod.saga.release.assert_not_awaited()
+        assert mod.count_pending()==1
