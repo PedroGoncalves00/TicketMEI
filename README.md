@@ -437,3 +437,7 @@ Estas credenciais existem apenas para ambiente local:
 | RabbitMQ | `ticketmei` | `ticketmei_dev` |
 
 Nao devem ser reutilizadas em ambientes publicados ou de producao.
+
+## Registo de utilização de IA 
+
+Foi utilizado **ChatGPT (OpenAI)** para auxiliar a organização do trabalho, a preparação de código inicial dos serviços API Gateway e Catalog, os testes automatizados, os ficheiros de infraestrutura, o dashboard de monitorização e este guia. Os membros do grupo reveram, executaram e validaram todas as contribuições antes de as entregar. Os ficheiros de eventos e o teste de carga original foram fornecidos pela professora e reaproveitados. O enunciado identifica o Google Gemini como ferramenta usada na preparação dos materiais iniciais.
