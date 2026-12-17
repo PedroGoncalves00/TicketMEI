@@ -26,6 +26,17 @@ def request(url, method='GET', body=None):
 def main():
     status, events = request(f'{GATEWAY}/events')
     assert status == 200 and events, f'Eventos invalidos {status}'
+    status, stock = request(
+        'http://localhost:8005/inventory/stock',
+        'POST',
+        {
+            'event_id': events[0]['id'],
+            'total_tickets': 100
+        }
+    )
+    assert status == 200
+    assert stock['available_tickets'] >= 2
+
     status, order = request(f'{GATEWAY}/orders', 'POST', {
         'customer_id': 'ci-customer',
         'event_id': events[0]['id'],
@@ -52,12 +63,12 @@ def main():
         time.sleep(1)
     else:
         raise AssertionError('Notification nao enviou a confirmacao em 60 segundos')
-    for port in (8000, 8001, 8002, 8003, 8004):
+    for port in (8000, 8001, 8002, 8003, 8004, 8005):
         with urllib.request.urlopen(f'http://localhost:{port}/metrics', timeout=5) as resp:
             assert resp.status == 200
     with urllib.request.urlopen('http://localhost:15692/metrics', timeout=5) as resp:
         assert resp.status == 200
-    print('OK: metricas HTTP de cinco servicos e RabbitMQ')
+    print('OK: metricas HTTP de seis servicos e RabbitMQ')
 
 
 if __name__ == '__main__':

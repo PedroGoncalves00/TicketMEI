@@ -1,10 +1,11 @@
 """TicketMEI Order — compras com Circuit Breaker para Payment e outbox durável para RabbitMQ."""
+import asyncio
 import json
 import logging
 import os
 import sqlite3
 import threading
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager, closing, suppress
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 from pathlib import Path
@@ -22,6 +23,11 @@ try:
     from circuit_breaker import CircuitBreakerOpenError, PaymentCircuitBreaker
 except ImportError:
     from order.circuit_breaker import CircuitBreakerOpenError, PaymentCircuitBreaker
+
+try:
+    import saga
+except ImportError:
+    from order import saga
 
 log = logging.getLogger('ticketmei.order')
 DB_PATH = Path(os.getenv('ORDER_DB_PATH', '/data/orders.db'))
@@ -58,16 +64,21 @@ class OrderInput(BaseModel):
         return value
 
 
+@contextmanager
 def db_connection():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DB_PATH), timeout=10)
     conn.row_factory = sqlite3.Row
-    conn.execute('PRAGMA journal_mode=WAL')
-    return conn
+    with closing(conn) as db, db:
+        yield db
 
 
 def init_db():
     with db_connection() as db:
+        mode = os.getenv('SQLITE_JOURNAL_MODE', 'WAL').upper()
+        if mode not in ('WAL','DELETE'): raise ValueError('Invalid journal mode')
+        db.execute('PRAGMA journal_mode='+mode)
+        saga.init(db)
         db.execute("""CREATE TABLE IF NOT EXISTS orders (
           id TEXT PRIMARY KEY, customer_id TEXT NOT NULL,
           event_id TEXT NOT NULL, email TEXT NOT NULL,
@@ -136,7 +147,15 @@ async def lifespan(app: FastAPI):
         thread.start()
     async with httpx.AsyncClient(base_url=CATALOG_URL, timeout=5.0) as client:
         app.state.catalog_client = client
-        yield
+        async with httpx.AsyncClient(limits=httpx.Limits(max_connections=100,max_keepalive_connections=40)) as saga_http:
+            app.state.saga = saga.Saga(db_connection, cb, saga_http, PAYMENT_URL, orders_initiated_total)
+            task = asyncio.create_task(app.state.saga.recovery_loop())
+            try:
+                yield
+            finally:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
     stop.set()
     if thread:
         thread.join(timeout=3)
@@ -189,40 +208,11 @@ async def create_order(payload: OrderInput, request: Request):
                 VALUES (:id, :customer_id, :event_id, :email, :created_at, :total_amount, :quantity, :status)""",
                 order
             )
+            saga.create(db, order_id)
 
-        payment_payload = {
-            'order_id': order_id,
-            'amount': float(amount),
-        }
-
-        try:
-            await cb.call_payment(PAYMENT_URL, payment_payload)
-        except CircuitBreakerOpenError:
-            with db_connection() as db:
-                db.execute('UPDATE orders SET status = ? WHERE id = ?', ('FAILED', order_id))
-            orders_initiated_total.labels(status='FAILED').inc()
-            return JSONResponse(
-                status_code=503,
-                content={'error': 'Payment system unavailable, try again later'},
-            )
-
-        order['status'] = 'CONFIRMED'
-        message = {
-            'event_type': 'OrderCreated',
-            'order_id': order_id,
-            'email': payload.email,
-            'created_at': now,
-        }
-
-        with db_connection() as db:
-            db.execute('UPDATE orders SET status = ? WHERE id = ?', ('CONFIRMED', order_id))
-            db.execute(
-                'INSERT INTO outbox (id, payload) VALUES (?, ?)',
-                (order_id, json.dumps(message))
-            )
-
-        orders_initiated_total.labels(status='CONFIRMED').inc()
-        return JSONResponse(status_code=201, content=order)
+        # Registo da Saga criado atomicamente com a encomenda.
+        status, content = await request.app.state.saga.checkout(order)
+        return JSONResponse(status_code=status, content=content)
     finally:
         order_request_duration_seconds.observe(perf_counter() - start)
 

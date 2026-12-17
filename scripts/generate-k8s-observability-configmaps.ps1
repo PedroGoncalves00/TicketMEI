@@ -22,6 +22,7 @@ kubectl create configmap grafana-dashboards `
   -n ticketmei `
   --from-file=dashboard1.json=grafana/dashboards/dashboard1.json `
   --from-file=dashboard2.json=grafana/dashboards/dashboard2.json `
+  --from-file=dashboard3.json=grafana/dashboards/dashboard3.json `
   --dry-run=client -o yaml |
   Set-Content -Encoding utf8 k8s/grafana-dashboards.yaml
 

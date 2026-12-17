@@ -59,7 +59,10 @@ def db_connection():
 
 def init_db():
     with closing(db_connection()) as db, db:
-        db.execute('PRAGMA journal_mode=WAL')
+        mode = os.getenv('SQLITE_JOURNAL_MODE', 'WAL').upper()
+        if mode not in ('WAL','DELETE'): raise ValueError('Invalid journal mode')
+        db.execute('PRAGMA journal_mode='+mode)
+        db.execute('CREATE TABLE IF NOT EXISTS PaymentCancellation (order_id TEXT PRIMARY KEY, cancelled_at TEXT NOT NULL)')
         db.execute('''CREATE TABLE IF NOT EXISTS Payment (
             id TEXT PRIMARY KEY,
             order_id TEXT NOT NULL,
@@ -119,6 +122,9 @@ async def create_payment(payload: PaymentInput, request: Request):
     # A successful retry must not simulate another charge for the same order.
     with closing(db_connection()) as db:
         existing = previous_success(db, payload.order_id)
+        cancelled = db.execute('SELECT 1 FROM PaymentCancellation WHERE order_id=?',(payload.order_id,)).fetchone()
+    if cancelled:
+        return JSONResponse(status_code=409,content={'error':'Payment cancelled'})
     if existing is not None:
         return replay_response(existing, amount)
 
@@ -137,6 +143,8 @@ async def create_payment(payload: PaymentInput, request: Request):
     # The transaction serializes the final check and insert, including concurrent retries.
     with closing(db_connection()) as db, db:
         db.execute('BEGIN IMMEDIATE')
+        if db.execute('SELECT 1 FROM PaymentCancellation WHERE order_id=?',(payload.order_id,)).fetchone():
+            return JSONResponse(status_code=409,content={'error':'Payment cancelled'})
         existing = previous_success(db, payload.order_id)
         if existing is not None:
             return replay_response(existing, amount)
@@ -144,6 +152,21 @@ async def create_payment(payload: PaymentInput, request: Request):
             VALUES (:id, :order_id, :amount, :status, :processed_at)''', record)
 
     return JSONResponse(status_code=500 if failed else 201, content=serialize_payment(record))
+
+
+class CancelInput(BaseModel):
+    order_id: str = Field(min_length=1,max_length=128)
+
+
+@app.post('/payments/cancel')
+async def cancel_payment(payload: CancelInput):
+    with closing(db_connection()) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        if previous_success(db,payload.order_id):
+            return {'order_id':payload.order_id,'status':'PAID'}
+        db.execute('INSERT OR IGNORE INTO PaymentCancellation VALUES (?,?)',
+                   (payload.order_id,datetime.now(timezone.utc).isoformat()))
+    return {'order_id':payload.order_id,'status':'CANCELLED'}
 
 
 @app.post('/payments/configure-faults')

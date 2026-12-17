@@ -1,15 +1,12 @@
-﻿apiVersion: v1
+apiVersion: v1
 data:
-  prometheus.yml: "global:\r\n  scrape_interval: 5s\r\n  evaluation_interval: 5s\r\n\r\nscrape_configs:\r\n
-    \ - job_name: api-gateway\r\n    metrics_path: /metrics\r\n    static_configs:\r\n
-    \     - targets: ['api-gateway:8000']\r\n  - job_name: catalog\r\n    metrics_path:
-    /metrics\r\n    static_configs:\r\n      - targets: ['catalog:8001']\r\n  - job_name:
-    order\r\n    metrics_path: /metrics\r\n    static_configs:\r\n      - targets:
-    ['order:8002']\r\n  - job_name: payment\r\n    metrics_path: /metrics\r\n    static_configs:\r\n
-    \     - targets: ['payment:8004']\r\n  - job_name: notification\r\n    metrics_path:
-    /metrics\r\n    static_configs:\r\n      - targets: ['notification:8003']\r\n
-    \ - job_name: rabbitmq\r\n    metrics_path: /metrics\r\n    static_configs:\r\n
-    \     - targets: ['rabbitmq:15692']\r\n"
+  prometheus.yml: "global:\n  scrape_interval: 5s\n  evaluation_interval: 5s\nscrape_configs:\n- job_name: api-gateway\n \
+    \ metrics_path: /metrics\n  static_configs:\n  - targets:\n    - api-gateway:8000\n- job_name: catalog\n  metrics_path:\
+    \ /metrics\n  static_configs:\n  - targets:\n    - catalog:8001\n- job_name: order\n  metrics_path: /metrics\n  static_configs:\n\
+    \  - targets:\n    - order:8002\n- job_name: payment\n  metrics_path: /metrics\n  static_configs:\n  - targets:\n    -\
+    \ payment:8004\n- job_name: notification\n  metrics_path: /metrics\n  static_configs:\n  - targets:\n    - notification:8003\n\
+    - job_name: rabbitmq\n  metrics_path: /metrics\n  static_configs:\n  - targets:\n    - rabbitmq:15692\n- job_name: inventory\n\
+    \  metrics_path: /metrics\n  static_configs:\n  - targets:\n    - inventory:8005\n"
 kind: ConfigMap
 metadata:
   name: prometheus-config

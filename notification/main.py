@@ -26,7 +26,9 @@ def db_connection():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(str(DB_PATH), timeout=10)
     db.row_factory = sqlite3.Row
-    db.execute('PRAGMA journal_mode=WAL')
+    mode = os.getenv('SQLITE_JOURNAL_MODE','WAL').upper()
+    if mode not in ('WAL','DELETE'): raise ValueError('Invalid journal mode')
+    db.execute('PRAGMA journal_mode='+mode)
     return db
 
 

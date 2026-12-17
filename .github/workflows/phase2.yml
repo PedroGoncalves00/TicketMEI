@@ -17,6 +17,9 @@ jobs:
           if [ -f payment/requirements.txt ]; then
             python -m pip install -r payment/requirements.txt
           fi
+          if [ -f inventory/requirements.txt ]; then
+            python -m pip install -r inventory/requirements.txt
+          fi
       - name: Testes Python
         run: python -m pytest -q tests
 
@@ -28,7 +31,7 @@ jobs:
       - name: Validar Compose
         run: docker compose config --quiet
       - name: Iniciar o ambiente
-        run: docker compose up -d --build --wait catalog payment rabbitmq order notification api-gateway prometheus grafana
+        run: docker compose up -d --build --wait catalog payment inventory rabbitmq order notification api-gateway prometheus grafana
       - name: Testar endpoints e fluxo OrderCreated
         run: python scripts/e2e_phase2.py
       - name: Executar k6 - Fase 2

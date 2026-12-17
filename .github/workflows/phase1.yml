@@ -17,6 +17,9 @@ jobs:
           if [ -f payment/requirements.txt ]; then
             python -m pip install -r payment/requirements.txt
           fi
+          if [ -f inventory/requirements.txt ]; then
+            python -m pip install -r inventory/requirements.txt
+          fi
       - name: Testes automáticos
         run: python -m pytest -q tests
 

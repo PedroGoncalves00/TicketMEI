@@ -26,7 +26,9 @@ CB_STATE.set(0)
 
 class CircuitBreakerOpenError(Exception):
     """Excecao lancada imediatamente (fail-fast) quando o circuito esta OPEN."""
-    pass
+    def __init__(self, message, attempted=True):
+        super().__init__(message)
+        self.attempted = attempted
 
 
 class PaymentCircuitBreaker:
@@ -59,7 +61,7 @@ class PaymentCircuitBreaker:
                 else:
                     # Fail-fast: nao faz pedido HTTP nem incrementa payment_client_requests_total
                     CB_FALLBACKS_TOTAL.inc()
-                    raise CircuitBreakerOpenError("Circuit breaker is OPEN")
+                    raise CircuitBreakerOpenError("Circuit breaker is OPEN", attempted=False)
 
         # Em HALF-OPEN faz apenas 1 tentativa de sonda (sem retries)
         attempts = 1 if self.state == self.HALF_OPEN else (1 + self.max_retries)
@@ -68,7 +70,7 @@ class PaymentCircuitBreaker:
             # Se outra corrotina abriu o circuito entretanto, aborta retries de imediato
             if self.state == self.OPEN:
                 CB_FALLBACKS_TOTAL.inc()
-                raise CircuitBreakerOpenError("Circuit breaker opened during retries")
+                raise CircuitBreakerOpenError("Circuit breaker opened during retries", attempted=attempt > 0)
 
             try:
                 async with httpx.AsyncClient(timeout=self.request_timeout) as client:

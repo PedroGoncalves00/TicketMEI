@@ -1,10 +1,11 @@
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: catalog-config
   namespace: ticketmei
 data:
-  PYTHONUNBUFFERED: "1"
+  PYTHONUNBUFFERED: '1'
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -24,35 +25,50 @@ spec:
         app: catalog
     spec:
       containers:
-        - name: catalog
-          image: ghcr.io/pedrogoncalves00/ticketmei-catalog:1ebcaa3c1529f80e0e457638b12af7ebbb6a576c
-          imagePullPolicy: Always
-          ports:
-            - containerPort: 8001
-          envFrom:
-            - configMapRef:
-                name: catalog-config
-          readinessProbe:
-            httpGet:
-              path: /health
-              port: 8001
-            initialDelaySeconds: 3
-            periodSeconds: 5
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 8001
-            initialDelaySeconds: 10
-            periodSeconds: 10
+      - name: catalog
+        image: ghcr.io/pedrogoncalves00/ticketmei-catalog:1ebcaa3c1529f80e0e457638b12af7ebbb6a576c
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8001
+        envFrom:
+        - configMapRef:
+            name: catalog-config
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8001
+          initialDelaySeconds: 3
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8001
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: catalog
   namespace: ticketmei
+  labels:
+    app: catalog
 spec:
   selector:
     app: catalog
   ports:
-    - port: 8001
-      targetPort: 8001
+  - port: 8001
+    targetPort: 8001
+    name: metrics
