@@ -20,7 +20,7 @@ spec:
   - ReadWriteMany
   resources:
     requests:
-      storage: 1Gi
+      storage: 128Mi
   storageClassName: nfs-csi
 ---
 apiVersion: apps/v1
