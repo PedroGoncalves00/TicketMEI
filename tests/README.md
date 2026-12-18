@@ -84,4 +84,4 @@ O [validador](../scripts/validar_saga.py) compara os identificadores das encomen
 
 ## Utilização de IA
 
-O grupo utilizou o ChatGPT (OpenAI) como apoio na organização do trabalho, no código inicial do API Gateway e do Catalog, nos testes automatizados, na infraestrutura, nos dashboards e na documentação. A professora forneceu os dados dos eventos e o teste de carga original.
+O grupo utilizou o ChatGPT (OpenAI) como apoio na organização do trabalho. A professora forneceu os dados dos eventos e o teste de carga original.
