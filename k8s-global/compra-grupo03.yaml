@@ -1,0 +1,136 @@
+# Teste temporario. Ao criar este Job e enviada uma compra simulada de 1 bilhete.
+# Nao recriar automaticamente. Remover do Git depois de guardar a evidencia.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ticketmei-compra-grupo03-v1
+  namespace: grupo03
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: ticketmei-verificar
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: verificar
+        image: ghcr.io/pedrogoncalves00/ticketmei-api-gateway:94c0724bcf98130db45a4185144bd0ec782663d5
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 100m, memory: 128Mi}
+        command: ["python", "-B", "-u", "-c"]
+        args:
+        - |
+          """Executar dentro do namespace grupo03. Sem argumentos, só faz leituras."""
+          import json
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+          import uuid
+
+          G = 'http://api-gateway:8000'
+          I = 'http://inventory:8005'
+          N = 'http://notification:8003'
+          EVENT = 'evt-101'
+
+          def request(base, path, body=None, allowed=(200,), timeout=15):
+              data = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(base + path, data=data, headers={'Content-Type':'application/json'})
+              try:
+                  response = urllib.request.urlopen(req, timeout=timeout)
+              except urllib.error.HTTPError as error:
+                  response = error
+              with response:
+                  if response.status not in allowed:
+                      raise RuntimeError(f'{req.method} {base}{path} -> HTTP {response.status}')
+                  return response.status, json.loads(response.read())
+
+          def ensure(ok, text):
+              if not ok:
+                  raise RuntimeError(text)
+
+          def payments():
+              # O contador e agregado para o namespace, sem ID de encomenda.
+              with urllib.request.urlopen('http://payment:8004/metrics',timeout=10) as r:
+                  for line in r.read().decode().splitlines():
+                      if line.startswith('payment_requests_total{http_status="201"} '):
+                          return int(float(line.split()[1]))
+              raise RuntimeError('Contador HTTP 201 ausente em Payment')
+
+          def main(buy=False, prepare=False):
+              for service, port in [('api-gateway',8000), ('catalog',8001), ('order',8002),
+                                    ('notification',8003), ('payment',8004), ('inventory',8005)]:
+                  base = f'http://{service}:{port}'
+                  request(base, '/health')
+                  with urllib.request.urlopen(base+'/metrics', timeout=10) as r:
+                      ensure(r.status==200 and r.read(1), 'Metricas ausentes em '+service)
+                  print('OK health e metrics:',service,flush=True)
+              _, event = request(G, '/events/'+EVENT)
+              ensure(event.get('id')==EVENT, 'Evento incorreto')
+              status, stock = request(I, '/inventory/'+EVENT, allowed=(200,404))
+              if status==404:
+                  ensure(stock.get('error')=='Unknown event stock', '404 inesperado')
+                  print('Evento sem stock configurado',flush=True)
+                  if not buy: return
+                  ensure(prepare, 'Sem stock configurado. Nenhuma compra enviada.')
+                  _, stock = request(I, '/inventory/stock', {'event_id':EVENT, 'total_tickets':100})
+                  print('Stock de teste inicializado em 100',flush=True)
+              before = stock['available_tickets']
+              print('Stock antes:',before,flush=True)
+              if not buy: return
+              ensure(before>0,'Evento esgotado. Nenhuma compra enviada.')
+              previous=payments()
+              cid='grupo03-demo-'+uuid.uuid4().hex[:12]
+              print('A enviar uma compra. customer_id:',cid,flush=True)
+              _, order = request(G,'/orders',{'customer_id':cid, 'event_id':EVENT, 'quantity':1,
+                                               'email':'grupo03@example.com'},allowed=(201,),timeout=100)
+              oid=order['id']
+              print('order_id:',oid,flush=True)
+              ensure(order['status']=='CONFIRMED','Compra sem confirmacao')
+              _, details=request(G,'/orders/'+oid)
+              ensure(details.get('id')==oid and details.get('status')=='CONFIRMED','Consulta da compra falhou')
+              ensure(details.get('customer_id')==cid and details.get('event_id')==EVENT and details.get('quantity')==1, 'Encomenda diferente da enviada')
+              print('CONFIRMED',oid,flush=True)
+              current=payments()
+              print('Payment HTTP 201 (agregado):',previous,'->',current,flush=True)
+              _, after=request(I,'/inventory/'+EVENT)
+              print('Stock depois:',after['available_tickets'],flush=True)
+              ensure(after['available_tickets']==before-1, 'Variacao de stock diferente de 1. Verificar atividade concorrente.')
+              deadline=time.monotonic()+60
+              while time.monotonic()<deadline:
+                  status, notice=request(N,'/notifications/'+oid,allowed=(200,404),timeout=10)
+                  if status==200 and notice.get('status')=='SENT' and notice.get('order_id')==oid:
+                      print('SENT',oid,flush=True)
+                      ensure(current > previous, 'O contador Payment HTTP 201 nao aumentou. Verificar os logs antes de repetir.')
+                      print('PASS: CONFIRMED -> stock -1 -> Notification SENT',oid,flush=True)
+                      return
+                  time.sleep(2)
+              raise RuntimeError('Encomenda confirmada, mas sem SENT em 60 s. Ver RabbitMQ, Order e Notification.')
+
+          if __name__=='__main__':
+              try:
+                  main('--comprar' in sys.argv, '--preparar' in sys.argv)
+              except Exception as exc:
+                  print('FALHOU:',exc,flush=True)
+                  print('Antes de repetir, verificar se ja foi criada uma encomenda.',flush=True)
+                  sys.exit(1)
+        - --comprar
+        - --preparar
