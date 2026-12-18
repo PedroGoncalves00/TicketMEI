@@ -3,7 +3,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: ticketmei-compra-grupo03-v1
+  name: ticketmei-compra-grupo03-v2
   namespace: grupo03
   annotations:
     argocd.argoproj.io/sync-wave: "2"
@@ -38,7 +38,7 @@ spec:
         command: ["python", "-B", "-u", "-c"]
         args:
         - |
-          """Executar dentro do namespace grupo03. Sem argumentos, só faz leituras."""
+          """Teste de uma compra no namespace grupo03."""
           import json
           import sys
           import time
@@ -46,43 +46,88 @@ spec:
           import urllib.request
           import uuid
 
-          G = 'http://api-gateway:8000'
-          I = 'http://inventory:8005'
-          N = 'http://notification:8003'
+          import os
+          import socket
+          import http.client
+
+          services = {'api-gateway':8000, 'catalog':8001, 'order':8002,
+                      'notification':8003, 'payment':8004, 'inventory':8005}
+          # Usar apenas os Services internos do grupo, sem enviar estes pedidos para proxies externos.
+          def base_for(name):
+              return f'http://{name}.grupo03.svc.cluster.local:{services[name]}'
+
+          G, I, N = map(base_for, ('api-gateway','inventory','notification'))
           EVENT = 'evt-101'
+          order_attempted = False
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+          def fetch(url, timeout, data=None, allowed=(200,)):
+              req = urllib.request.Request(url, data=data, headers={'Content-Type':'application/json'})
+              try:
+                  try:
+                      response = opener.open(req, timeout=timeout)
+                  except urllib.error.HTTPError as error:
+                      response = error
+                  with response:
+                      if response.status not in allowed:
+                          raise RuntimeError(f'{req.get_method()} {url} -> HTTP {response.status}')
+                      return response.status, response.read()
+              except (OSError, http.client.HTTPException) as exc:
+                  raise RuntimeError(f'{req.get_method()} {url} -> {exc}') from exc
 
           def request(base, path, body=None, allowed=(200,), timeout=15):
               data = None if body is None else json.dumps(body).encode()
-              req = urllib.request.Request(base + path, data=data, headers={'Content-Type':'application/json'})
+              status, raw = fetch(base+path, timeout, data, allowed)
               try:
-                  response = urllib.request.urlopen(req, timeout=timeout)
-              except urllib.error.HTTPError as error:
-                  response = error
-              with response:
-                  if response.status not in allowed:
-                      raise RuntimeError(f'{req.method} {base}{path} -> HTTP {response.status}')
-                  return response.status, json.loads(response.read())
+                  return status, json.loads(raw)
+              except ValueError as exc:
+                  raise RuntimeError(f'Resposta JSON invalida em {base}{path}') from exc
 
           def ensure(ok, text):
               if not ok:
                   raise RuntimeError(text)
 
           def payments():
-              # O contador e agregado para o namespace, sem ID de encomenda.
-              with urllib.request.urlopen('http://payment:8004/metrics',timeout=10) as r:
-                  for line in r.read().decode().splitlines():
-                      if line.startswith('payment_requests_total{http_status="201"} '):
-                          return int(float(line.split()[1]))
+              _, content = fetch(base_for('payment')+'/metrics',10)
+              for line in content.decode().splitlines():
+                  if line.startswith('payment_requests_total{http_status="201"} '):
+                      return int(float(line.split()[1]))
               raise RuntimeError('Contador HTTP 201 ausente em Payment')
 
+          def preflight():
+              pending=list(services)
+              deadline=time.monotonic()+70
+              for attempt in range(1,7):
+                  print('Verificacao',attempt,'de 6')
+                  for service in pending.copy():
+                      base=base_for(service)
+                      host=base.split('/')[2].split(':')[0]
+                      key=service.upper().replace('-','_')+'_SERVICE_HOST'
+                      print('GET',base,'Service IP:',os.getenv(key,'indisponivel'))
+                      try:
+                          print('DNS',host,'->',socket.gethostbyname(host))
+                      except OSError as exc:
+                          print('DNS',host,'->',exc)
+                      try:
+                          request(base, '/health', timeout=3)
+                          _, raw=fetch(base+'/metrics',3)
+                          ensure(raw.strip(), 'Metricas ausentes em '+service)
+                      except RuntimeError as exc:
+                          print('AVISO:',exc)
+                          continue
+                      print('OK health e metrics:',service)
+                      pending.remove(service)
+                  if not pending:
+                      return
+                  if time.monotonic()>=deadline:
+                      break
+                  if attempt<6:
+                      time.sleep(5)
+              raise RuntimeError('Servicos indisponiveis: '+', '.join(pending))
+
           def main(buy=False, prepare=False):
-              for service, port in [('api-gateway',8000), ('catalog',8001), ('order',8002),
-                                    ('notification',8003), ('payment',8004), ('inventory',8005)]:
-                  base = f'http://{service}:{port}'
-                  request(base, '/health')
-                  with urllib.request.urlopen(base+'/metrics', timeout=10) as r:
-                      ensure(r.status==200 and r.read(1), 'Metricas ausentes em '+service)
-                  print('OK health e metrics:',service,flush=True)
+              global order_attempted
+              preflight()
               _, event = request(G, '/events/'+EVENT)
               ensure(event.get('id')==EVENT, 'Evento incorreto')
               status, stock = request(I, '/inventory/'+EVENT, allowed=(200,404))
@@ -100,6 +145,7 @@ spec:
               previous=payments()
               cid='grupo03-demo-'+uuid.uuid4().hex[:12]
               print('A enviar uma compra. customer_id:',cid,flush=True)
+              order_attempted=True
               _, order = request(G,'/orders',{'customer_id':cid, 'event_id':EVENT, 'quantity':1,
                                                'email':'grupo03@example.com'},allowed=(201,),timeout=100)
               oid=order['id']
@@ -130,7 +176,10 @@ spec:
                   main('--comprar' in sys.argv, '--preparar' in sys.argv)
               except Exception as exc:
                   print('FALHOU:',exc,flush=True)
-                  print('Antes de repetir, verificar se ja foi criada uma encomenda.',flush=True)
+                  if order_attempted:
+                      print('POST /orders tentado. Verificar a encomenda antes de repetir.')
+                  else:
+                      print('Nenhum POST /orders enviado por esta execucao.')
                   sys.exit(1)
         - --comprar
         - --preparar
