@@ -60,6 +60,8 @@ O [teste de integração](../scripts/e2e_phase2.py) prepara 100 bilhetes para o 
 
 ## Cenários k6
 
+A professora forneceu os dados dos eventos e o teste de carga original.
+
 | Script | Cenário | Execução |
 |---|---|---|
 | [smoke-test.js](../k6/smoke-test.js) | Consulta de eventos com 3 utilizadores virtuais durante 12 s | CI e local |
@@ -81,7 +83,3 @@ Executar os cenários que alteram o Payment separadamente. Antes de um teste de 
 3. Depois de as Sagas estabilizarem, executar a [auditoria](../README.md#auditoria-de-consistência) para o evento, o `RUN_ID` e o modo correspondentes.
 
 O [validador](../scripts/validar_saga.py) compara os identificadores das encomendas confirmadas, dos pagamentos bem-sucedidos e das reservas ativas. Verifica ainda se há encomendas pendentes e se o stock corresponde ao total menos as reservas ativas. Em `compensation`, exige cinco reservas libertadas e os 20 bilhetes disponíveis.
-
-## Utilização de IA
-
-O grupo utilizou o ChatGPT (OpenAI) como apoio na organização do trabalho, no código inicial do API Gateway e do Catalog, nos testes automatizados, na infraestrutura, nos dashboards e na documentação. A professora forneceu os dados dos eventos e o teste de carga original.
