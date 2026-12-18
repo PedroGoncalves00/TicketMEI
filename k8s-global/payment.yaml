@@ -8,21 +8,6 @@ data:
   PAYMENT_DB_PATH: /data/payment.db
   SQLITE_JOURNAL_MODE: DELETE
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: payment-data
-  namespace: grupo03
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false
-spec:
-  accessModes:
-  - ReadWriteMany
-  resources:
-    requests:
-      storage: 128Mi
-  storageClassName: nfs-csi
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -40,6 +25,25 @@ spec:
       labels:
         app: payment
     spec:
+      # O grupo03 permite dois PVCs. Criar a subpasta como UID 10001 antes do mount.
+      initContainers:
+      - name: preparar-diretorio
+        image: redis:7.2-alpine
+        command: ["/bin/sh", "-ec"]
+        args:
+        - |
+          dir=/shared/ticketmei-payment
+          test ! -L "$dir"
+          mkdir -p "$dir"
+          test -d "$dir" && test -w "$dir" && test -x "$dir" || exit 1
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: payment-data
+          mountPath: /shared
       containers:
       - name: payment
         image: ghcr.io/pedrogoncalves00/ticketmei-payment:94c0724bcf98130db45a4185144bd0ec782663d5
@@ -64,6 +68,7 @@ spec:
         volumeMounts:
         - name: payment-data
           mountPath: /data
+          subPath: ticketmei-payment
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -72,7 +77,7 @@ spec:
       volumes:
       - name: payment-data
         persistentVolumeClaim:
-          claimName: payment-data
+          claimName: order-data
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
