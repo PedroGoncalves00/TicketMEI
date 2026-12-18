@@ -33,9 +33,22 @@ spec:
         args:
         - |
           dir=/shared/ticketmei-payment
-          test ! -L "$dir"
-          mkdir -p "$dir"
-          test -d "$dir" && test -w "$dir" && test -x "$dir" || exit 1
+          fail() { echo "ERRO $dir - $1" >&2; exit 1; }
+          echo "A preparar $dir"
+          id
+          ls -ldn /shared || true
+          if [ -L "$dir" ]; then
+            fail "ligacao simbolica recusada"
+          fi
+          mkdir -p "$dir" || fail "nao foi possivel criar a pasta"
+          ls -ldn "$dir" || true
+          # Verificar a escrita real no volume sem abrir a base de dados.
+          probe=$(mktemp "$dir/.ticketmei-XXXXXX") || fail "falhou a criacao do ficheiro de teste"
+          trap 'rm -f "$probe"' EXIT
+          printf 'ok\n' > "$probe" || fail "falhou a escrita"
+          rm -f "$probe" || fail "falhou a remocao do ficheiro de teste"
+          trap - EXIT
+          echo "OK $dir - escrita validada"
         resources:
           requests:
             cpu: 50m
