@@ -36,6 +36,13 @@ spec:
           test ! -L "$dir"
           mkdir -p "$dir"
           test -d "$dir" && test -w "$dir" && test -x "$dir" || exit 1
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -69,6 +76,13 @@ spec:
         - name: payment-data
           mountPath: /data
           subPath: ticketmei-payment
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
