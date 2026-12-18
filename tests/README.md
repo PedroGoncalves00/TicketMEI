@@ -1,153 +1,87 @@
-# TicketMEI — Parte I / Fase 1
+# TicketMEI · Guia de testes
 
-Projeto da unidade curricular **Sistemas Distribuídos 2026/2027 (MEI)**. Implementação da primeira fase do TicketMEI com **API Gateway, Catalog, Docker Compose, Prometheus, Grafana, testes k6 e GitHub Actions**.
+O projeto inclui **41 testes Python**, um teste de integração de ponta a ponta, **9 scripts k6** e uma auditoria às bases de dados de Order, Payment e Inventory.
 
-> **Prazo da Fase 1 no enunciado: 21/10/2026.** Este repositório corresponde à Fase 1; as fases seguintes acrescentarão Order, Notification, RabbitMQ, Redis, Kubernetes e ArgoCD.
-
-## Iniciar em 3 comandos
-
-Instalar e iniciar **Docker Desktop** (com Linux containers). Abrir o terminal na pasta onde se encontra `docker-compose.yml` e executar:
-
-```powershell
-docker compose config
-docker compose up -d --build
-docker compose ps
-```
-
-O primeiro `docker compose up` pode demorar a descarregar imagens e instalar dependências.
-
-**Endereços locais** (no computador que está a executar o Docker):
-
-| Endereço | Descrição |
+| O que consultar | Onde verificar |
 |---|---|
-| `http://localhost:8000/events` | Eventos via API Gateway (público) |
-| `http://localhost:8000/events/evt-101` | Detalhes de um evento via Gateway |
-| `http://localhost:8000/metrics` | Métricas Prometheus do Gateway |
-| `http://localhost:8001/events` | Catalog diretamente (para diagnóstico) |
-| `http://localhost:8001/events/evt-101` | Detalhes via Catalog |
-| `http://localhost:8001/metrics` | Métricas Prometheus do Catalog |
-| `http://localhost:9090/targets` | Targets e estado no Prometheus |
-| `http://localhost:3000` | Grafana — `admin` / `admin`, configuração local inicial |
+| Código e resultados da integração contínua | [Testes Python](#testes-python) e [execuções do GitHub Actions](#github-actions) |
+| Carga, falhas e compensações | [Cenários k6](#cenários-k6) |
+| Resultados das Sagas | [Docker Compose](../README.md#resultados-observados-em-docker-compose--17122026) e [Kubernetes local](../README.md#resultados-no-kubernetes-local) |
+| Estado do deployment na UMa | [Cluster global UMa](../README.md#cluster-global-uma) |
 
-No Grafana, abrir **Dashboards → TicketMEI → TicketMEI - Fase 1**. O datasource e o dashboard são criados **automaticamente** por provisioning. O password padrão deve ser alterado se o ambiente não for estritamente local; em ambiente de demonstração, pode-se configurar `GRAFANA_ADMIN_PASSWORD` num ficheiro `.env` não versionado.
+## GitHub Actions
 
-Para produzir tráfego e popular as séries:
+Na revisão [`a3d956a`](https://github.com/PedroGoncalves00/TicketMEI/commit/a3d956a2693cc19894d71f22fa62c5fee5265c4e), em 18/12/2026, as duas pipelines executaram a mesma bateria de 41 testes Python. Todos passaram. O pytest emitiu um aviso de descontinuação de uma dependência.
 
-```powershell
-docker compose --profile testing run --rm k6 run smoke-test.js
-```
+| Execução | Validação adicional em Docker Compose | Verificações k6 aprovadas |
+|---|---|---:|
+| [Fase 1](https://github.com/PedroGoncalves00/TicketMEI/actions/runs/50280689005) | Eventos, métricas e `smoke-test.js` | 468/468 |
+| [Fase 2](https://github.com/PedroGoncalves00/TicketMEI/actions/runs/50280689192) | Compra, RabbitMQ, notificação, métricas e `smoke-order.js` | 16/16 |
 
-Esperar cerca de 1 minuto para as métricas com `rate(...[1m])` estarem estáveis. O ficheiro `k6/load-test.js`, fornecido pela professora, permanece disponível para o teste de carga longo (**5 min 30 s**, até **500 VUs**):
+Os valores da última coluna contam verificações individuais de respostas. A [Fase 1](../.github/workflows/phase1.yml) e a [Fase 2](../.github/workflows/phase2.yml) executam apenas os dois testes curtos do k6. Os ensaios de carga e de compensação têm execuções próprias.
 
-```powershell
-docker compose --profile testing run --rm k6 run load-test.js
-```
+## Testes Python
 
-**Atenção:** o teste longo pode exigir bastantes recursos e falhar limiares de latência num portátil; não é a mesma coisa que a verificação curta da pipeline.
-
-Para parar sem apagar dados:
+Executar na raiz do repositório, com Python 3.12 num ambiente virtual.
 
 ```powershell
-docker compose down
-```
-
-## Estrutura do projeto
-
-```text
-TicketMEI_Fase1/
-├── api-gateway/
-│   ├── main.py                  # Pessoa 2 — proxy e métricas
-│   ├── Dockerfile
-│   └── requirements.txt
-├── catalog/
-│   ├── main.py                  # Pessoa 1 — consultas e métricas
-│   ├── data/events.json         # Ficheiro fornecido pela professora
-│   ├── Dockerfile
-│   └── requirements.txt
-├── prometheus/prometheus.yml    # Pessoa 3
-├── grafana/
-│   ├── dashboards/dashboard1.json
-│   └── provisioning/
-│       ├── datasources/prometheus.yml
-│       └── dashboards/default.yml
-├── k6/
-│   ├── load-test.js             # Teste original da professora
-│   └── smoke-test.js            # Verificação curta da pipeline
-├── tests/
-│   ├── test_catalog.py          # Pessoa 1
-│   └── test_gateway.py          # Pessoa 2
-├── .github/workflows/phase1.yml # Pessoa 2 — validação automatizada
-├── docker-compose.yml           # Pessoa 3
-├── pytest.ini
-├── .env.example
-├── .gitignore
-└── GUIA_COMPLETO_FASE1.md      # Procedimentos dos três elementos
-```
-
-## Divisão de tarefas
-
-| Pessoa | Área | Ficheiros a assumir e validar |
-|---|---|---|
-| **1 — Catalog** | Dados, API, estados HTTP, métricas, testes | `catalog/`, `tests/test_catalog.py` |
-| **2 — Gateway e CI** | Proxy HTTP, tratamento de falhas, métricas, testes, Actions | `api-gateway/`, `tests/test_gateway.py`, `.github/workflows/phase1.yml` |
-| **3 — DevOps/observabilidade** | Docker, Prometheus, Grafana, k6, integração, guia | `docker-compose.yml`, `prometheus/`, `grafana/`, `k6/`, `README.md`, `GUIA_COMPLETO_FASE1.md`, `pytest.ini`, `.gitignore`, `.env.example` |
-
-Para as contribuições aparecerem no GitHub, **cada pessoa deve criar a sua branch, compreender e validar os seus ficheiros, fazer os seus commits e abrir o respetivo Pull Request**. Consultar o guia completo.
-
-## Exemplos de testes
-
-PowerShell no Windows:
-
-```powershell
-curl.exe -i http://localhost:8000/events
-curl.exe -i http://localhost:8000/events/evt-101
-curl.exe -i http://localhost:8000/events/nao-existe
-curl.exe http://localhost:8000/metrics
-curl.exe http://localhost:8001/metrics
-```
-
-Resultados esperados: HTTP `200` para os dois primeiros, HTTP `404` para evento inexistente, resposta Prometheus nos endpoints `/metrics`. No Prometheus, em `/targets`, os jobs `api-gateway` e `catalog` devem aparecer **UP**.
-
-Consulta útil no Prometheus (RPS):
-
-```promql
-sum(rate(gateway_requests_total[1m]))
-```
-
-Latência p95:
-
-```promql
-histogram_quantile(0.95, sum(rate(gateway_request_duration_seconds_bucket[1m])) by (le))
-```
-
-Latência p99: substituir `0.95` por `0.99`. Taxa de erro 4xx+5xx, em percentagem:
-
-```promql
-100 * (sum(rate(gateway_requests_total{http_status=~"[45].."}[1m])) or vector(0)) / clamp_min(sum(rate(gateway_requests_total[1m])), 0.000001)
-```
-
-## Testes automáticos Python
-
-Para correr fora do Docker, com Python 3.12 ou compatível instalado:
-
-```powershell
-python -m pip install -r catalog/requirements.txt -r api-gateway/requirements.txt pytest
+python -m pip install -r catalog/requirements.txt -r api-gateway/requirements.txt -r order/requirements.txt -r notification/requirements.txt -r payment/requirements.txt -r inventory/requirements.txt pytest
 python -m pytest -q tests
 ```
 
-No GitHub, `.github/workflows/phase1.yml` executa os testes Python, valida Docker Compose, inicia os serviços, verifica `/events` e `/metrics` e corre o smoke test do k6. O GitHub Actions apenas ficará verde quando **todas as partes estiverem reunidas no repositório**.
+| Ficheiro | Testes | Comportamento verificado |
+|---|---:|---|
+| [test_catalog.py](test_catalog.py) | 3 | Lista e detalhe dos eventos, ID inexistente e métricas |
+| [test_gateway.py](test_gateway.py) | 2 | Encaminhamento para Catalog, métricas e indisponibilidade |
+| [test_gateway_phase2.py](test_gateway_phase2.py) | 2 | Rotas de encomendas, métricas e erro de ligação ao Order |
+| [test_rate_limiter.py](test_rate_limiter.py) | 1 | Pedido permitido e bloqueio com HTTP 429 e `Retry-After` |
+| [test_order.py](test_order.py) | 7 | Criação e consulta, validação, falta de stock, falha e confirmação tardia do pagamento |
+| [test_payment.py](test_payment.py) | 8 | Cobrança, persistência, falhas, latência, idempotência, cancelamento e métricas |
+| [test_circuit_breaker.py](test_circuit_breaker.py) | 4 | Abertura por erro ou timeout, falha rápida, recuperação e reabertura |
+| [test_inventory.py](test_inventory.py) | 7 | Reserva e libertação, concorrência, idempotência, validação e persistência |
+| [test_saga_core.py](test_saga_core.py) | 5 | Sucesso, rejeição, circuito aberto, pagamento tardio e recuperação de compensação pendente |
+| [test_notification.py](test_notification.py) | 2 | Consumo idempotente, métricas e rejeição de mensagem inválida |
+| **Total** | **41** | |
 
-## Notas técnicas
+Para repetir apenas os testes de resiliência e coordenação das Sagas, executar `python -m pytest -q tests/test_circuit_breaker.py tests/test_saga_core.py tests/test_order.py`.
 
-- O `Catalog` lê `catalog/data/events.json`, sem partilhar armazenamento com outros serviços.
-- A comunicação entre Gateway e Catalog é **HTTP síncrona**; o cliente não precisa de contactar diretamente o Catalog.
-- O Gateway reencaminha também `/events/{id}`, como extensão útil ao mínimo explícito da Fase 1.
-- A API expõe `/health` para healthchecks dos contentores, sem contabilizar essas consultas como tráfego de eventos.
-- As métricas usam nomes/labels exigidos no enunciado; o dashboard mostra RPS, p95, p99 e erros.
-- Os painéis adicionais de CPU e memória utilizam métricas do **processo Python**, evitando depender de mounts especiais do cAdvisor em Windows.
-- O cAdvisor fornecido como exemplo na infraestrutura original existe como **perfil opcional** em Compose (`--profile monitoring-extra`), mas **não é recolhido pelo Prometheus na configuração base**. É opcional nesta implementação e não é necessário para os três painéis exigidos.
-- Credenciais localmente exemplificativas (`admin` / `admin`) **não devem ser utilizadas em produção**.
+## Integração em Docker Compose
 
-## Registo de utilização de IA (obrigatório segundo o enunciado)
+Usar uma instância de teste isolada. Estes comandos preparam stock e criam encomendas. Executar na raiz do projeto com o Docker Desktop ativo.
 
-Foi utilizado **ChatGPT (OpenAI)** para auxiliar a organização do trabalho, a preparação de código inicial dos serviços API Gateway e Catalog, os testes automatizados, os ficheiros de infraestrutura, o dashboard de monitorização e este guia. Os membros do grupo devem rever, executar e validar todas as contribuições antes de as entregar. Os ficheiros de eventos e o teste de carga original foram fornecidos pela professora e reaproveitados. O enunciado identifica o Google Gemini como ferramenta usada na preparação dos materiais iniciais.
+```powershell
+docker compose up -d --build --wait
+python scripts/e2e_phase2.py
+docker compose --profile testing run --rm k6 run smoke-test.js
+docker compose --profile testing run --rm k6 run smoke-order.js
+```
+
+O [teste de integração](../scripts/e2e_phase2.py) prepara 100 bilhetes para o primeiro evento, compra dois, confirma o preço e o estado `CONFIRMED` e consulta a encomenda. Verifica ainda a rejeição de cinco bilhetes com HTTP 422, aguarda a notificação `SENT` para a mesma encomenda e consulta as métricas dos seis microsserviços e do RabbitMQ.
+
+## Cenários k6
+
+| Script | Cenário | Execução |
+|---|---|---|
+| [smoke-test.js](../k6/smoke-test.js) | Consulta de eventos com 3 utilizadores virtuais durante 12 s | CI e local |
+| [smoke-order.js](../k6/smoke-order.js) | Quatro compras de dois bilhetes e consulta de cada encomenda | CI e local |
+| [load-test.js](../k6/load-test.js) | Carga progressiva no catálogo até 500 utilizadores virtuais | Manual |
+| [load-order.js](../k6/load-order.js) | Compras concorrentes no `evt-102` com até 10 utilizadores virtuais | Manual |
+| [rate-limit-test.js](../k6/rate-limit-test.js) | 15 pedidos/s durante 10 s para observar respostas HTTP 429 | Manual |
+| [payment-test.js](../k6/payment-test.js) | Cobranças, injeção de falhas, recuperação, latência, idempotência e métricas | Manual |
+| [circuit-breaker-test.js](../k6/circuit-breaker-test.js) | 50 pedidos/s durante 210 s com degradação do Payment durante 120 s | Manual |
+| [saga-test.js](../k6/saga-test.js) | 1 000 utilizadores virtuais, uma tentativa por utilizador e 20 bilhetes | Manual |
+| [saga-compensation-test.js](../k6/saga-compensation-test.js) | Cinco encomendas com falha de pagamento e verificação do stock após cada tentativa | Manual |
+
+Executar os cenários que alteram o Payment separadamente. Antes de um teste de carga, confirmar que o evento tem stock suficiente para o cenário. Em caso de interrupção, [repor a configuração do Payment](../README.md#configuração-e-resiliência).
+
+## Como interpretar os resultados das Sagas
+
+1. Seguir os [comandos k6](../README.md#testes-k6) com eventos de teste sem reservas anteriores. Guardar o `RUN_ID` que cada execução imprime.
+2. Distinguir a rejeição por falta de stock (HTTP 409) da compensação após reserva. Uma resposta HTTP 503, por si só, não prova que o bilhete foi devolvido.
+3. Depois de as Sagas estabilizarem, executar a [auditoria](../README.md#auditoria-de-consistência) para o evento, o `RUN_ID` e o modo correspondentes.
+
+O [validador](../scripts/validar_saga.py) compara os identificadores das encomendas confirmadas, dos pagamentos bem-sucedidos e das reservas ativas. Verifica ainda se há encomendas pendentes e se o stock corresponde ao total menos as reservas ativas. Em `compensation`, exige cinco reservas libertadas e os 20 bilhetes disponíveis.
+
+## Utilização de IA
+
+O grupo utilizou o ChatGPT (OpenAI) como apoio na organização do trabalho, no código inicial do API Gateway e do Catalog, nos testes automatizados, na infraestrutura, nos dashboards e na documentação. A professora forneceu os dados dos eventos e o teste de carga original.

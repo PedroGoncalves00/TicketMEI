@@ -168,6 +168,8 @@ Invoke-RestMethod -Method Post http://localhost:8004/payments/configure-faults -
 
 ## Testes automatizados
 
+O [guia de testes](tests/README.md) reúne os 41 testes Python, os nove cenários k6 e as ligações para os resultados do GitHub Actions. Consultar também os [ensaios no Kubernetes local](#resultados-no-kubernetes-local) e a [validação no cluster global](#cluster-global-uma).
+
 ```powershell
 python -m pip install -r catalog/requirements.txt -r api-gateway/requirements.txt -r order/requirements.txt -r notification/requirements.txt -r payment/requirements.txt -r inventory/requirements.txt pytest
 python -m pytest -q tests
@@ -298,13 +300,43 @@ kubectl port-forward -n ticketmei service/api-gateway 18000:8000
 
 Consultar `http://localhost:18000/events` noutro terminal. Para testes de integração no Kubernetes, abrir também os port-forwards necessários para Inventory, Payment, Notification, Prometheus e Grafana.
 
+### Resultados no Kubernetes local
+
+Em 17/12/2026, o grupo executou os testes de Sagas no contexto `docker-desktop`, namespace `ticketmei`. Cada evento começou com 20 bilhetes disponíveis. A tabela distingue o resultado HTTP de cada tentativa da verificação posterior dos dados.
+
+| Ensaio | Evento | Tentativas | Confirmadas (201) | Sem stock (409) | Indisponível (503) | Resultado k6 | Auditoria das três bases |
+|---|---|---:|---:|---:|---:|---|---|
+| Concorrência, primeira execução | `evt-103` | 1 000 | 20 | 975 | 5 | Falhou | PASS |
+| Concorrência, segunda execução | `evt-102` | 1 000 | 20 | 980 | 0 | Passou | PASS |
+| Compensação com falha de pagamento | `evt-104` | 5 | 0 | 0 | 5 | Passou | PASS |
+
+Na primeira execução, o [teste de concorrência](k6/saga-test.js) falhou porque recebeu cinco respostas HTTP 503 inesperadas. A [auditoria](scripts/validar_saga.py) confirmou a consistência dos dados mesmo assim. Na segunda execução, o Job `ticketmei-saga-burst-02` atingiu os valores esperados com 1 000 utilizadores virtuais e uma tentativa de compra por utilizador.
+
+| Verificação após o ensaio | Concorrência (`evt-102`) | Compensação (`evt-104`) |
+|---|---:|---:|
+| Encomendas pendentes | 0 | 0 |
+| Pagamentos bem-sucedidos | 20 | 0 |
+| Reservas ativas | 20 | 0 |
+| Reservas libertadas | 0 | 5 |
+| Bilhetes disponíveis / total | 0/20 | 20/20 |
+
+No `evt-102`, o Inventory rejeitou 980 pedidos antes do pagamento por falta de stock. Esses pedidos nunca chegaram a reservar bilhetes. No [ensaio de compensação](k6/saga-compensation-test.js), o Job `ticketmei-saga-compensation` provocou falhas após a reserva. O sistema libertou as cinco reservas e recuperou todo o stock. Após a recriação dos pods, a repetição da auditoria confirmou a persistência dos dados.
+
+No Grafana local, o [dashboard de Sagas](grafana/dashboards/dashboard3.json) permite comparar as Sagas iniciadas, concluídas e abortadas com as compensações por resultado e o stock de cada evento. Os totais da tabela correspondem a execuções individuais. Os painéis em operações por segundo apresentam taxas.
+
 ### Cluster global UMa
 
-Os manifestos em `k8s-global/` foram preparados para o grupo `grupo03`, armazenamento `nfs-csi`, SQLite em modo DELETE, uma réplica por base de dados, segurança non-root, NetworkPolicies e ServiceMonitors. Utilizam o RabbitMQ partilhado e referências aos Secrets do grupo, sem guardar passwords globais no repositório.
+Os [manifestos globais](k8s-global/) usam o namespace `grupo03`, armazenamento `nfs-csi`, SQLite em modo DELETE, uma réplica por base de dados, execução sem privilégios de root, NetworkPolicies e ServiceMonitors. A ligação ao RabbitMQ partilhado utiliza os Secrets do grupo.
 
-A aplicação Argo CD global deve acompanhar `main`, caminho `k8s-global/`, no namespace autorizado. Confirmar no ambiente real o namespace, vhost, Secrets, políticas, PVCs, permissões NFS, ServiceMonitors e acesso às imagens GHCR. Importar o dashboard global no Grafana partilhado.
+**Validação de 18/12/2026**
 
-**Estado em 17/12/2026:** implementação preparada e integrada na `dev`; deployment atualizado no Kubernetes local e validação no cluster global ainda pendentes. O acesso global encontrava-se indisponível segundo o grupo. Não se considera o deployment global validado até existirem evidências reais.
+| Componente | Observação |
+|---|---|
+| Argo CD | A aplicação `grupo03-ticketmei` ficou `Healthy` e `Synced` na revisão [`65db317`](https://github.com/PedroGoncalves00/TicketMEI/commit/65db31713abc1e9ee820c5eeda2ae5da1ddfcd10). A sincronização foi manual. A opção de sincronização automática estava desativada. |
+| RabbitMQ | A fila `order_created` do vhost `/grupo03` tinha um consumidor ativo e zero mensagens pendentes no momento da consulta. |
+| Grafana e Prometheus | O grupo importou o [dashboard global](grafana/global/dashboard3.json) para a pasta `Grupo03`. Os painéis apresentaram séries de Sagas e compensações filtradas por `namespace="grupo03"`, com taxas a zero no intervalo observado. |
+
+**A compra de ponta a ponta no cluster global ficou por confirmar.** Na segunda tentativa, o Job temporário `ticketmei-compra-grupo03-v2` resolveu os nomes DNS dos seis serviços, mas recebeu `Connection refused` ao consultar os endpoints `/health`. O Job terminou antes de enviar `POST /orders`. O grupo [removeu o manifesto temporário](https://github.com/PedroGoncalves00/TicketMEI/pull/32). Os resultados de compras acima pertencem aos ambientes locais.
 
 ## CI/CD e colaboração
 
